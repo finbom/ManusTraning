@@ -1825,6 +1825,29 @@ namespace ManusReader
                 "Om ManusReader", MessageBoxButton.OK, MessageBoxImage.Information);
         }
 
+        // The licence texts are embedded, since the program is a single exe.
+        private void Licenses_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var path = Path.Combine(Path.GetTempPath(), "ManusReader-licenser.txt");
+                using (var file = File.Create(path))
+                    foreach (var name in new[] { "LICENSE", "THIRD-PARTY-NOTICES.txt" })
+                    {
+                        using var text = System.Reflection.Assembly.GetExecutingAssembly()
+                            .GetManifestResourceStream(name)!;
+                        text.CopyTo(file);
+                        file.Write("\n\n"u8);
+                    }
+                System.Diagnostics.Process.Start("notepad.exe", $"\"{path}\"");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Kunde inte visa licenserna:\n{ex.Message}",
+                    "Fel", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         protected override void OnClosed(EventArgs e)
         {
             SaveSettings();

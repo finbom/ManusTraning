@@ -6,7 +6,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>ManusReader</AssemblyName>
     <RootNamespace>ManusReader</RootNamespace>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <ApplicationIcon>assets\manus-reader.ico</ApplicationIcon>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -30,6 +30,8 @@
     <Resource Include="assets\manus-reader.ico" />
     <EmbeddedResource Include="Kokoro\kokoro_worker.py" LogicalName="Kokoro.kokoro_worker.py" />
     <EmbeddedResource Include="Kokoro\requirements.lock" LogicalName="Kokoro.requirements.lock" />
+    <EmbeddedResource Include="..\LICENSE" LogicalName="LICENSE" />
+    <EmbeddedResource Include="..\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
   </ItemGroup>
 
 </Project>

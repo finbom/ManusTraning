@@ -141,7 +141,7 @@ public static class Kokoro
         }
 
         progress?.Report(new InstallProgress("startar Kokoro för första gången", 0, null));
-        await Task.Run(() => { lock (Gate) EnsureStarted(); }, ct).WaitAsync(ct);
+        await Task.Run(() => { lock (Gate) EnsureStarted(Volatile.Read(ref _stops)); }, ct).WaitAsync(ct);
         File.WriteAllText(MarkerPath, InstallVersion);
     }
 
@@ -209,13 +209,19 @@ public static class Kokoro
     private static volatile Process? _worker;
     private static readonly StringBuilder WorkerLog = new();
 
+    // Counts calls to Stop(). Whatever was asked for before a stop, including lines
+    // still waiting for Gate, must not start a new worker after it.
+    private static int _stops;
+    private static readonly object StopLock = new();
+
     // Starts the worker in the background, so the first line doesn't have to wait.
     public static void WarmUp()
     {
         if (!IsInstalled) return;
+        var stops = Volatile.Read(ref _stops);
         Task.Run(() =>
         {
-            try { lock (Gate) EnsureStarted(); }
+            try { lock (Gate) EnsureStarted(stops); }
             catch { /* shown when the user plays a line */ }
         });
     }
@@ -223,15 +229,21 @@ public static class Kokoro
     // Deliberately doesn't take the lock: it must be able to interrupt a render.
     public static void Stop()
     {
-        var worker = _worker;
-        _worker = null;
+        Process? worker;
+        lock (StopLock)
+        {
+            _stops++;
+            worker = _worker;
+            _worker = null;
+        }
         if (worker == null) return;
         Kill(worker);
         try { worker.WaitForExit(3000); } catch { }
     }
 
-    private static Process EnsureStarted()
+    private static Process EnsureStarted(int stops)
     {
+        if (Volatile.Read(ref _stops) != stops) throw new OperationCanceledException();
         if (_worker is { } running)
         {
             if (!running.HasExited) return running;
@@ -242,13 +254,18 @@ public static class Kokoro
         File.WriteAllText(script, ReadResource("kokoro_worker.py"));
 
         // utf8: kokoro-sv reads its Swedish word list with the system encoding otherwise.
-        var psi = NewProcess(PythonExe, new[] { "-I", "-X", "utf8", script }
+        var psi = NewProcess(PythonExe, new[] { "-I", "-X", "utf8", "-W", "ignore", script }
             .Concat(Revisions.Select(r => $"{r.Key}={Path.Combine(ModelsDir, r.Value, r.Key)}")));
         psi.Environment["HF_HUB_OFFLINE"] = "1";
 
         lock (WorkerLog) WorkerLog.Clear();
-        var worker = Process.Start(psi) ?? throw new Exception("Kunde inte starta Kokoro.");
-        _worker = worker;
+        Process worker;
+        lock (StopLock)
+        {
+            if (_stops != stops) throw new OperationCanceledException();
+            worker = Process.Start(psi) ?? throw new Exception("Kunde inte starta Kokoro.");
+            _worker = worker;
+        }
         worker.ErrorDataReceived += (_, e) =>
         {
             if (e.Data == null) return;
@@ -271,19 +288,41 @@ public static class Kokoro
         var header = new List<byte>();
         for (int b; (b = stream.ReadByte()) != '\n';)
         {
-            if (b < 0)
-            {
-                if (ReferenceEquals(_worker, worker)) _worker = null;
-                lock (WorkerLog) throw new Exception($"Kokoro avslutades oväntat.\n{Tail(WorkerLog.ToString())}");
-            }
+            if (b < 0) throw WorkerGone(worker);
             header.Add((byte)b);
         }
 
         var reply = JObject.Parse(Encoding.ASCII.GetString(header.ToArray()));
         if (reply["error"] is { } error) throw new Exception("Kokoro: " + error);
         var pcm = new byte[reply.Value<int>("bytes")];
-        stream.ReadExactly(pcm);
+        try { stream.ReadExactly(pcm); }
+        catch (EndOfStreamException) { throw WorkerGone(worker); }
         return pcm;
+    }
+
+    private sealed class WorkerDiedException : Exception
+    {
+        public WorkerDiedException(string message) : base(message) { }
+    }
+
+    // The worker's pipe closed. Stop() clears _worker before killing it, so then it
+    // was on purpose (engine switched, program closing) and counts as a cancel.
+    private static Exception WorkerGone(Process worker)
+    {
+        if (!ReferenceEquals(_worker, worker)) return new OperationCanceledException();
+        _worker = null;
+
+        var code = "okänd";
+        try { if (worker.WaitForExit(3000)) code = $"0x{worker.ExitCode:X}"; } catch { }
+        Kill(worker);
+
+        string log;
+        lock (WorkerLog) log = WorkerLog.ToString();
+        var logPath = Path.Combine(RootDir, "kokoro.log");
+        try { File.AppendAllText(logPath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} avslutades oväntat, kod {code}\n{log}\n"); } catch { }
+        return new WorkerDiedException(
+            $"Kokoro avslutades oväntat (kod {code}). Försök igen, eller starta om ManusReader.\n\n" +
+            $"Mer information finns i {logPath}");
     }
 
     private static ProcessStartInfo NewProcess(string exe, IEnumerable<string> args)
@@ -321,6 +360,21 @@ public static class Kokoro
 
     // ------------------------------------------------------------------ synthesis
 
+    private static byte[] Request(string request, int stops, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var worker = EnsureStarted(stops);
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            var stdin = worker.StandardInput.BaseStream;
+            stdin.Write(Encoding.UTF8.GetBytes(request));
+            stdin.Flush();
+        }
+        catch (IOException) { throw WorkerGone(worker); }
+        return ReadReply(worker);
+    }
+
     // Renders a line to 16-bit mono PCM at SampleRate. Rate and pitch work as for
     // Piper: Kokoro has a speed setting but no pitch, so pitch is made by rendering
     // slower (or faster) and resampling back to the wanted length.
@@ -334,16 +388,13 @@ public static class Kokoro
         var speed = (1 + Math.Clamp(profile.Rate, -50, 50) / 100.0) / pitchFactor;
         var request = JsonConvert.SerializeObject(new { text, voice = voice.Id, speed }) + "\n";
 
+        var stops = Volatile.Read(ref _stops);
         byte[] pcm;
         lock (Gate)
         {
-            ct.ThrowIfCancellationRequested();
-            var worker = EnsureStarted();
-            ct.ThrowIfCancellationRequested();
-            var stdin = worker.StandardInput.BaseStream;
-            stdin.Write(Encoding.UTF8.GetBytes(request));
-            stdin.Flush();
-            pcm = ReadReply(worker);
+            // If the worker dies unexpectedly, start a new one and try once more.
+            try { pcm = Request(request, stops, ct); }
+            catch (WorkerDiedException) { pcm = Request(request, stops, ct); }
         }
 
         return Math.Abs(pitchFactor - 1) < 0.001 ? pcm : Piper.Resample(pcm, pitchFactor);

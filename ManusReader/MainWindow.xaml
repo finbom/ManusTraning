@@ -49,6 +49,7 @@
                 <MenuItem Header="TTS-inställningar..." Click="OpenTtsSettings_Click" InputGestureText="Ctrl+T"/>
             </MenuItem>
             <MenuItem Header="Hjälp">
+                <MenuItem Header="Licenser..." Click="Licenses_Click"/>
                 <MenuItem Header="Om ManusReader..." Click="About_Click"/>
             </MenuItem>
         </Menu>

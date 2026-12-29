@@ -112,7 +112,7 @@ Piper och rösterna laddas ner från sina officiella källor (GitHub och Hugging
 
 Klara och Viktor låter mest levande. Du kan [lyssna på rösterna här](https://huggingface.co/Joakim/kokoro-sv-voices/tree/main/samples) innan du laddar ner.
 
-Första repliken efter att du startat programmet kan ta tio sekunder eller mer, eftersom rösterna måste laddas in. Sedan går det snabbt. Medan Kokoro är igång använder det knappt 2 GB arbetsminne. På en långsammare dator kan Piper passa bättre.
+Första repliken efter att du startat programmet kan ta tio sekunder eller mer, eftersom rösterna måste laddas in. Sedan går det snabbt. Medan Kokoro är igång använder det 2–4 GB arbetsminne. På en långsammare dator kan Piper passa bättre.
 
 Kokoro är skrivet i Python. ManusReader laddar därför ner ett eget Python med låsta versioner till `%LOCALAPPDATA%\ManusReader\kokoro`. Du behöver inte installera något själv, och ett Python som du redan har påverkas inte. **Ta bort Kokoro** i inställningarna raderar allt. Både kokoro-sv och rösterna har licensen Apache 2.0.
 
@@ -198,3 +198,9 @@ Rader som AI:n inte kan koppla till en roll markeras i orange. Högerklicka på 
 | Ctrl+W | Öppna Word-manus |
 | Ctrl+S | Spara projekt |
 | Ctrl+T | TTS-inställningar |
+
+## Licens
+
+ManusReader har [MIT-licens](LICENSE). Du får använda, ändra och sprida koden fritt.
+
+Komponenter från andra har egna licenser. De som ingår i `ManusReader.exe`, bland annat LAME (LGPL) och Microsoft Speech SDK (Microsofts villkor), och de som laddas ner vid behov finns i [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). I programmet hittar du samma text under **Hjälp → Licenser**.
