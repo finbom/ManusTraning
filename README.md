@@ -31,7 +31,7 @@ Du behöver inte sitta vid datorn för att repetera. Välj **Arkiv → Exportera
 
 Lägg filen i mobilen, en surfplatta eller en musikspelare och öva på bussen, under promenaden eller i bilen. Du hör motspelarnas repliker och säger dina egna i pauserna.
 
-Exporten fungerar med alla röstmotorer: Windows, Piper och Azure. Vilka repliker datorn ska läsa styr du med bockarna i kolumnen **Läs upp**, på samma sätt som i repetitionsläget. Avmarkera dina egna repliker innan du exporterar.
+Exporten fungerar med alla röstmotorer: Windows, Piper, Kokoro och Azure. Vilka repliker datorn ska läsa styr du med bockarna i kolumnen **Läs upp**, på samma sätt som i repetitionsläget. Avmarkera dina egna repliker innan du exporterar.
 
 ## Ladda ner färdigt program för Windows
 
@@ -61,16 +61,16 @@ Under utveckling kan du i stället köra:
 dotnet run --project ManusReader\ManusReader.csproj
 ```
 
-## Röster: Windows, Piper eller Azure
+## Röster: Windows, Piper, Kokoro eller Azure
 
 Under **Inställningar → TTS-inställningar** (Ctrl+T) väljer du vilken talsyntes programmet ska använda.
 
-| | Windows-röster | Piper | Azure Neural TTS |
-|---|---|---|---|
-| Kostnad | Gratis | Gratis | Kostar pengar |
-| Fungerar offline | Ja | Ja | Nej |
-| Ljudkvalitet | Enklare | Naturlig | Mycket naturlig |
-| Kräver | Inget | En nedladdning (20 MB + 60–80 MB per röst) | Microsoft Azure-konto |
+| | Windows-röster | Piper | Kokoro | Azure Neural TTS |
+|---|---|---|---|---|
+| Kostnad | Gratis | Gratis | Gratis | Kostar pengar |
+| Fungerar offline | Ja | Ja | Ja | Nej |
+| Ljudkvalitet | Enklare | Naturlig | Mer levande än Piper | Mycket naturlig |
+| Kräver | Inget | En nedladdning (20 MB + 60–80 MB per röst) | En nedladdning (ca 2 GB på disken) och en ganska snabb dator | Microsoft Azure-konto |
 
 ### Windows-röster (standard)
 
@@ -78,7 +78,7 @@ Under **Inställningar → TTS-inställningar** (Ctrl+T) väljer du vilken talsy
 - Programmet använder de röster som är installerade i Windows.
 - Lägg till fler röster, till exempel svenska, under **Inställningar → Tid och språk → Tal → Lägg till röster** i Windows.
 
-### Piper (gratis AI-röster, rekommenderas)
+### Piper (gratis AI-röster, liten nedladdning)
 
 [Piper](https://github.com/rhasspy/piper) är en fri talsyntes som körs helt på din egen dator. Den låter betydligt mer naturlig än Windows-rösterna och kostar ingenting.
 
@@ -98,6 +98,23 @@ Det finns fyra svenska röster att välja mellan. Några av dem kan du [lyssna p
 | NST | Man, mörk | KBLab / Kungliga biblioteket | CC0 |
 
 Piper och rösterna laddas ner från sina officiella källor (GitHub och Hugging Face) till `%LOCALAPPDATA%\ManusReader\piper`. De ingår alltså inte i ManusReader.exe. Piper själv har MIT-licens och använder espeak-ng (GPL-3.0) för uttal.
+
+### Kokoro (gratis, mest levande av de lokala rösterna)
+
+[kokoro-sv](https://github.com/joakimeriksson/kokoro-sv) av Joakim Eriksson är en svensk version av talsyntesen [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M). Den har tolv svenska röster och körs helt på din egen dator.
+
+1. Öppna **TTS-inställningar** och välj **Kokoro**.
+2. Klicka på **Ladda ner Kokoro**. Det tar några minuter och ca 2 GB på disken.
+3. Klicka på **Testa vald röst** och sedan **OK**.
+
+- **Kvinnor:** Klara, Stina, Alice, Ebba, Elsa och Greta (skånska)
+- **Män:** Viktor, Björn, Anton, Lars, Nils och Oskar
+
+Klara och Viktor låter mest levande. Du kan [lyssna på rösterna här](https://huggingface.co/Joakim/kokoro-sv-voices/tree/main/samples) innan du laddar ner.
+
+Första repliken efter att du startat programmet kan ta tio sekunder eller mer, eftersom rösterna måste laddas in. Sedan går det snabbt. Medan Kokoro är igång använder det knappt 2 GB arbetsminne. På en långsammare dator kan Piper passa bättre.
+
+Kokoro är skrivet i Python. ManusReader laddar därför ner ett eget Python med låsta versioner till `%LOCALAPPDATA%\ManusReader\kokoro`. Du behöver inte installera något själv, och ett Python som du redan har påverkas inte. **Ta bort Kokoro** i inställningarna raderar allt. Både kokoro-sv och rösterna har licensen Apache 2.0.
 
 ### Karaktärer
 
@@ -124,7 +141,7 @@ Har du tillgång till Azure är det värt att testa. Rösterna låter förvånan
 > - Du behöver ett eget konto hos **Microsoft Azure**.
 > - **Användningen kostar pengar.** Azure tar betalt för mängden text som läses upp. Microsoft har haft en gratisnivå med en begränsad kvot, men villkor och priser kan ändras. Kontrollera aktuella priser på [Azure Speech-prissidan](https://azure.microsoft.com/pricing/details/cognitive-services/speech-services/), och lägg gärna in en budgetvarning i Azure.
 > - Du behöver internetuppkoppling.
-> - Ingenting skickas till Azure om du inte själv väljer Azure i inställningarna. Standardvalet är Windows-rösterna, och både dem och Piper är gratis.
+> - Ingenting skickas till Azure om du inte själv väljer Azure i inställningarna. Standardvalet är Windows-rösterna, och de är gratis, precis som Piper och Kokoro.
 
 1. Skapa en **Speech**-resurs i [Azure-portalen](https://portal.azure.com).
 2. Kopiera en av resursens nycklar och dess region, till exempel `swedencentral`.

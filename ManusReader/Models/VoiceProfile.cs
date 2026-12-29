@@ -10,6 +10,7 @@ namespace ManusReader.Models
         private string _voiceName = "sv-SE-MattiasNeural";
         private string _naturalVoiceName = "";
         private string _piperVoiceName = "";
+        private string _kokoroVoiceName = "";
         private CharacterType _character = CharacterType.VuxenMan;
         private int? _age;
         private double _rate;
@@ -37,6 +38,12 @@ namespace ManusReader.Models
         {
             get => _piperVoiceName;
             set { _piperVoiceName = value; OnPropertyChanged(nameof(PiperVoiceName)); }
+        }
+
+        public string KokoroVoiceName
+        {
+            get => _kokoroVoiceName;
+            set { _kokoroVoiceName = value; OnPropertyChanged(nameof(KokoroVoiceName)); }
         }
 
         public CharacterType Character

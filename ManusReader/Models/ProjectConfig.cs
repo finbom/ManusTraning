@@ -29,6 +29,9 @@ namespace ManusReader.Models
         [JsonProperty("piperVoiceName")]
         public string PiperVoiceName { get; set; } = "";
 
+        [JsonProperty("kokoroVoiceName")]
+        public string KokoroVoiceName { get; set; } = "";
+
         // Legacy Man/Kvinna/Barn – still written so older versions can open the file.
         [JsonProperty("gender")]
         public int Gender { get; set; }

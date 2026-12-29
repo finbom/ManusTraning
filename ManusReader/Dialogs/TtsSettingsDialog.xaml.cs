@@ -16,6 +16,7 @@ public partial class TtsSettingsDialog : Window
     public AppSettings Result { get; private set; }
 
     private CancellationTokenSource? _downloadCts;
+    private CancellationTokenSource? _kokoroCts;
 
     public TtsSettingsDialog(AppSettings current)
     {
@@ -42,6 +43,11 @@ public partial class TtsSettingsDialog : Window
 
         RefreshPiperPanel();
 
+        foreach (var v in Kokoro.Catalog)
+            KokoroVoicesList.Items.Add(new VoiceItem(v.Id, v.Display));
+        KokoroVoicesList.SelectedIndex = 0;
+        RefreshKokoroPanel();
+
         // Pre-fill Azure fields
         AzureKeyBox.Text = current.Azure.SubscriptionKey == "YOUR_KEY" ? "" : current.Azure.SubscriptionKey;
         AzureRegionBox.Text = current.Azure.Region;
@@ -51,18 +57,24 @@ public partial class TtsSettingsDialog : Window
         RadioNatural.IsChecked = current.Provider == TtsProvider.Natural;
         RadioAzure.IsChecked = current.Provider == TtsProvider.Azure;
         RadioPiper.IsChecked = current.Provider == TtsProvider.Piper;
+        RadioKokoro.IsChecked = current.Provider == TtsProvider.Kokoro;
         UpdatePanels();
 
-        Closing += (_, _) => _downloadCts?.Cancel();
+        Closing += (_, _) =>
+        {
+            _downloadCts?.Cancel();
+            _kokoroCts?.Cancel();
+        };
     }
 
     private void Provider_Changed(object sender, RoutedEventArgs e) => UpdatePanels();
 
     private void UpdatePanels()
     {
-        if (NaturalPanel == null || AzurePanel == null || PiperPanel == null) return;
+        if (NaturalPanel == null || AzurePanel == null || PiperPanel == null || KokoroPanel == null) return;
         SetPanelActive(NaturalPanel, RadioNatural.IsChecked == true);
         SetPanelActive(PiperPanel, RadioPiper.IsChecked == true);
+        SetPanelActive(KokoroPanel, RadioKokoro.IsChecked == true);
         SetPanelActive(AzurePanel, RadioAzure.IsChecked == true);
     }
 
@@ -129,7 +141,15 @@ public partial class TtsSettingsDialog : Window
             if (answer != MessageBoxResult.Yes) return;
         }
 
+        if (RadioKokoro.IsChecked == true && !Kokoro.IsInstalled)
+        {
+            MessageBox.Show("Ladda ner Kokoro innan du väljer det.",
+                "Kokoro", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
         Result.Provider = RadioPiper.IsChecked == true ? TtsProvider.Piper
+                        : RadioKokoro.IsChecked == true ? TtsProvider.Kokoro
                         : RadioAzure.IsChecked == true ? TtsProvider.Azure
                         : TtsProvider.Natural;
         Result.Azure.SubscriptionKey = string.IsNullOrWhiteSpace(AzureKeyBox.Text)
@@ -322,6 +342,89 @@ public partial class TtsSettingsDialog : Window
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
         RefreshPiperPanel();
+    }
+
+    // ------------------------------------------------------------------ Kokoro
+
+    private void RefreshKokoroPanel()
+    {
+        var busy = _kokoroCts != null;
+        var installed = Kokoro.IsInstalled;
+
+        if (!busy)
+            KokoroStatusText.Text = installed
+                ? "Kokoro är redo. Första repliken tar en stund, sedan går det snabbt."
+                : "Kokoro är inte nedladdat.";
+        KokoroDownloadButton.Visibility = !busy && !installed ? Visibility.Visible : Visibility.Collapsed;
+        KokoroCancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        KokoroProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        KokoroTestButton.IsEnabled = !busy && installed;
+        KokoroRemoveButton.IsEnabled = !busy && installed;
+    }
+
+    private async void KokoroDownload_Click(object sender, RoutedEventArgs e)
+    {
+        var cts = _kokoroCts = new CancellationTokenSource();
+        RefreshKokoroPanel();
+
+        var progress = new Progress<Kokoro.InstallProgress>(p =>
+        {
+            if (!ReferenceEquals(_kokoroCts, cts)) return; // late report
+            KokoroProgress.IsIndeterminate = p.Total is not > 0;
+            if (p.Total is > 0) KokoroProgress.Value = 100.0 * p.Done / p.Total.Value;
+            KokoroStatusText.Text = p.Total is > 0
+                ? $"Laddar ner {p.What}: {p.Done / 1048576.0:0} av {p.Total.Value / 1048576.0:0} MB"
+                : $"Installerar: {p.What}…";
+        });
+
+        try { await Task.Run(() => Kokoro.InstallAsync(progress, cts.Token)); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Kokoro kunde inte installeras:\n{ex.Message}",
+                "Kokoro", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            _kokoroCts = null;
+            RefreshKokoroPanel();
+        }
+    }
+
+    private void KokoroCancel_Click(object sender, RoutedEventArgs e) => _kokoroCts?.Cancel();
+
+    private async void KokoroTest_Click(object sender, RoutedEventArgs e)
+    {
+        if (KokoroVoicesList.SelectedItem is not VoiceItem voice) return;
+
+        KokoroTestButton.IsEnabled = KokoroRemoveButton.IsEnabled = false;
+        KokoroStatusText.Text = "Startar rösten…";
+        try
+        {
+            using var svc = new KokoroTtsService();
+            await svc.SpeakAsync("Hej, det här är ett rösttest med Kokoro.",
+                new VoiceProfile { KokoroVoiceName = voice.Name });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Kokoro", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally { RefreshKokoroPanel(); }
+    }
+
+    private void KokoroRemove_Click(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show("Vill du ta bort Kokoro och alla dess röster från datorn?",
+            "Kokoro", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+
+        try { Kokoro.Uninstall(); }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Kunde inte ta bort Kokoro:\n{ex.Message}", "Kokoro",
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        RefreshKokoroPanel();
     }
 
     private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e)

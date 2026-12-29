@@ -188,7 +188,7 @@ public static class NameGender
     private static readonly HashSet<string> MaleNames = new(StringComparer.OrdinalIgnoreCase)
     {
         // --- Swedish ---
-        "erik", "lars", "karl", "carl", "anders", "per", "johan", "nils",
+        "erik", "björn", "lars", "karl", "carl", "anders", "per", "johan", "nils",
         "lennart", "mikael", "michael", "jan", "hans", "olof", "olov", "ola",
         "sven", "bengt", "bo", "gunnar", "mats", "fredrik", "magnus", "andreas",
         "daniel", "mattias", "mathias", "marcus", "markus", "henrik", "stefan",

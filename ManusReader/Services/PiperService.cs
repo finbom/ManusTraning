@@ -10,7 +10,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using ManusReader.Models;
-using NAudio.Wave;
 using Newtonsoft.Json.Linq;
 
 namespace ManusReader.Services;
@@ -257,7 +256,7 @@ public static class Piper
     }
 
     // Linear-interpolation resample of 16-bit mono PCM; factor > 1 shortens.
-    private static byte[] Resample(byte[] pcm, double factor)
+    internal static byte[] Resample(byte[] pcm, double factor)
     {
         var src = new short[pcm.Length / 2];
         Buffer.BlockCopy(pcm, 0, src, 0, src.Length * 2);
@@ -282,50 +281,11 @@ public static class Piper
         s.Split('\n', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.Trim() ?? "";
 }
 
-// Plays Piper output through the default audio device.
-public class PiperTtsService : ITtsService
+public class PiperTtsService : PcmTtsService
 {
-    private CancellationTokenSource? _cts;
-    private WaveOutEvent? _player;
-    private TaskCompletionSource<bool>? _tcs;
+    public override bool IsConfigured => Piper.IsReady;
+    protected override int SampleRate => Piper.SampleRate;
 
-    public bool IsConfigured => Piper.IsReady;
-
-    public async Task SpeakAsync(string text, VoiceProfile profile)
-    {
-        StopSpeaking();
-        var cts = _cts = new CancellationTokenSource();
-
-        byte[] pcm;
-        try { pcm = await Task.Run(() => Piper.RenderPcm(text, profile, cts.Token)); }
-        catch (OperationCanceledException) { return; }
-
-        if (cts.IsCancellationRequested || pcm.Length == 0) return;
-
-        var tcs = _tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var player = _player = new WaveOutEvent();
-        player.Init(new RawSourceWaveStream(new MemoryStream(pcm), new WaveFormat(Piper.SampleRate, 16, 1)));
-        player.PlaybackStopped += (_, _) => tcs.TrySetResult(true);
-        player.Play();
-
-        await tcs.Task;
-        if (ReferenceEquals(_player, player)) _player = null;
-        player.Dispose();
-    }
-
-    public void StopSpeaking()
-    {
-        _cts?.Cancel();
-        _cts = null;
-        _player?.Stop(); // raises PlaybackStopped → SpeakAsync completes and disposes
-        _player = null;
-        _tcs?.TrySetResult(false);
-        _tcs = null;
-    }
-
-    public void Dispose()
-    {
-        StopSpeaking();
-        GC.SuppressFinalize(this);
-    }
+    protected override byte[] RenderPcm(string text, VoiceProfile profile, CancellationToken ct) =>
+        Piper.RenderPcm(text, profile, ct);
 }

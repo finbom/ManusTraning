@@ -232,6 +232,7 @@ namespace ManusReader
         private void ApplySettings()
         {
             _ttsService.Dispose();
+            if (_settings.Provider != TtsProvider.Kokoro) Kokoro.Stop(); // frees its memory
 
             if (_settings.Provider == TtsProvider.Azure)
             {
@@ -246,6 +247,14 @@ namespace ManusReader
                 SetStatus(Piper.IsReady
                     ? "Piper-röster aktiverade"
                     : "Piper är valt men inte nedladdat – öppna TTS-inställningar");
+            }
+            else if (_settings.Provider == TtsProvider.Kokoro)
+            {
+                _ttsService = new KokoroTtsService();
+                Kokoro.WarmUp();
+                SetStatus(Kokoro.IsInstalled
+                    ? "Kokoro-röster aktiverade (första repliken kan ta en stund)"
+                    : "Kokoro är valt men inte nedladdat – öppna TTS-inställningar");
             }
             else
             {
@@ -269,6 +278,7 @@ namespace ManusReader
             {
                 TtsProvider.Natural => WindowsTtsService.GetVoices(),
                 TtsProvider.Piper => Piper.InstalledVoices(),
+                TtsProvider.Kokoro => Kokoro.InstalledVoices(),
                 _ => AzureVoices
             };
 
@@ -280,13 +290,21 @@ namespace ManusReader
             _lastVoiceNames = _voices.Select(v => v.Name).ToHashSet();
             if (_voices.Count > 0)
             {
+                // Spread the roles over the fitting voices instead of giving all the same.
+                var given = new Dictionary<VoiceGender, int>();
                 foreach (var p in _voiceProfiles)
                 {
                     var fitting = VoicesFor(p.Character);
                     var hasVoice = _voices.Any(v => v.Name == ActiveVoiceName(p));
                     var misfit = voicesChanged && fitting.Count > 0 && !fitting.Any(v => v.Name == ActiveVoiceName(p));
                     if (hasVoice && !misfit) continue;
-                    SetActiveVoiceName(p, PreferredVoices(p.Character).FirstOrDefault().Name ?? _voices[0].Name);
+                    var pool = PreferredVoices(p.Character);
+                    var gender = Characters.Get(p.Character).VoiceGender;
+                    var n = given.GetValueOrDefault(gender);
+                    given[gender] = n + 1;
+                    // Only Swedish voices, unless there are none (Azure also has foreign ones).
+                    var swedish = pool.Where(IsSwedishVoice).ToList();
+                    SetActiveVoiceName(p, swedish.Count > 0 ? swedish[n % swedish.Count].Name : pool[0].Name);
                 }
             }
 
@@ -484,6 +502,8 @@ namespace ManusReader
                 profile.NaturalVoiceName = voice.Name ?? WindowsTtsService.DefaultVoiceName();
             else if (_settings.Provider == TtsProvider.Piper)
                 profile.PiperVoiceName = voice.Name ?? "";
+            else if (_settings.Provider == TtsProvider.Kokoro)
+                profile.KokoroVoiceName = voice.Name ?? "";
             else
                 profile.VoiceName = voice.Name ?? defaultAzure;
 
@@ -491,10 +511,10 @@ namespace ManusReader
         }
 
         // True if a voice is Swedish (Azure names start with "sv-"; Windows voices
-        // carry their culture in the display name, e.g. "Microsoft Bengt (SV)").
+        // carry their culture in the display name, e.g. "Microsoft Bengt (SV)" or "Alma – Kvinna (SV, Piper)").
         private static bool IsSwedishVoice((string Name, string Display, VoiceGender Gender) v) =>
             (v.Name?.StartsWith("sv-", StringComparison.OrdinalIgnoreCase) ?? false)
-            || (v.Display?.Contains("(SV)", StringComparison.OrdinalIgnoreCase) ?? false)
+            || (v.Display?.Contains("(SV", StringComparison.OrdinalIgnoreCase) ?? false)
             || (v.Display?.Contains("swedish", StringComparison.OrdinalIgnoreCase) ?? false)
             || (v.Name?.Contains("swedish", StringComparison.OrdinalIgnoreCase) ?? false);
 
@@ -502,6 +522,7 @@ namespace ManusReader
         {
             TtsProvider.Natural => p.NaturalVoiceName,
             TtsProvider.Piper => p.PiperVoiceName,
+            TtsProvider.Kokoro => p.KokoroVoiceName,
             _ => p.VoiceName
         };
 
@@ -511,6 +532,7 @@ namespace ManusReader
             {
                 case TtsProvider.Natural: p.NaturalVoiceName = name; break;
                 case TtsProvider.Piper: p.PiperVoiceName = name; break;
+                case TtsProvider.Kokoro: p.KokoroVoiceName = name; break;
                 default: p.VoiceName = name; break;
             }
         }
@@ -861,6 +883,7 @@ namespace ManusReader
                         VoiceName = pd.VoiceName,
                         NaturalVoiceName = pd.NaturalVoiceName,
                         PiperVoiceName = pd.PiperVoiceName,
+                        KokoroVoiceName = pd.KokoroVoiceName,
                         Character = pd.Character is int c
                             ? (CharacterType)c
                             : Characters.FromLegacyGender((VoiceGender)pd.Gender),
@@ -925,6 +948,7 @@ namespace ManusReader
                         VoiceName = p.VoiceName,
                         NaturalVoiceName = p.NaturalVoiceName,
                         PiperVoiceName = p.PiperVoiceName,
+                        KokoroVoiceName = p.KokoroVoiceName,
                         Gender = (int)Characters.ToLegacyGender(p.Character),
                         Character = (int)p.Character,
                         Age = p.Age,
@@ -1562,6 +1586,15 @@ namespace ManusReader
                 return;
             }
 
+            if (_settings.Provider == TtsProvider.Kokoro && !_ttsService.IsConfigured)
+            {
+                MessageBox.Show(
+                    "Kokoro är inte nedladdat ännu.\n\n" +
+                    "Ladda ner Kokoro i TTS-inställningar för att exportera.",
+                    "Export", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
             if (_isPlaying) StopPlayback();
 
             // Same pause settings and line logic as rehearsal mode.
@@ -1623,6 +1656,7 @@ namespace ManusReader
                 {
                     TtsProvider.Azure => new AudioExportService.AzurePcmRenderer(_settings.Azure),
                     TtsProvider.Piper => new AudioExportService.PiperPcmRenderer(),
+                    TtsProvider.Kokoro => new AudioExportService.KokoroPcmRenderer(),
                     _ => new AudioExportService.WindowsPcmRenderer()
                 };
 
@@ -1778,7 +1812,7 @@ namespace ManusReader
             MessageBox.Show(
                 $"ManusReader {version?.ToString(3)}\n\n" +
                 "Öva in dina repliker – datorn läser de andra rollerna\n" +
-                "med Windows-röster, Piper eller Azure Neural TTS.\n\n" +
+                "med Windows-röster, Piper, Kokoro eller Azure Neural TTS.\n\n" +
                 "Kortkommandon:\n" +
                 "  Mellanslag / →   – Nästa replik\n" +
                 "  ←                – Föregående replik (manuellt läge)\n" +
@@ -1797,6 +1831,7 @@ namespace ManusReader
             _ttsService.Dispose();
             _downloadCts?.Cancel();
             ManagedOllama.Stop();
+            Kokoro.Stop();
             base.OnClosed(e);
         }
     }
